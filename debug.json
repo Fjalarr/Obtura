@@ -1,0 +1,47 @@
+{
+  "$schema": "https://github.com/SideStore/sidestore-source-types/raw/main/schema.json",
+  "name": "Obtura (Debug)",
+  "identifier": "com.miguelbarreto.obtura.source.debug",
+  "sourceURL": "https://fjalarr.github.io/Obtura/debug.json",
+  "subtitle": "Development & GPU diagnostics builds of Obtura",
+  "description": "Non-commercial development builds of Obtura (dev client + /diagnostics). Installs side-by-side with Obtura Release.",
+  "iconURL": "https://fjalarr.github.io/Obtura/icon-debug.png",
+  "website": "https://github.com/Fjalarr/Obtura",
+  "tintColor": "#FF6B2B",
+  "apps": [
+    {
+      "name": "Obtura Debug",
+      "bundleIdentifier": "com.miguelbarreto.obtura.debug",
+      "developerName": "Fjalarr",
+      "subtitle": "Dev client + GPU diagnostics (side-by-side)",
+      "localizedDescription": "Development build of Obtura with expo-dev-client (Metro live reload) and the on-device GPU self-test / capture luminance diagnostics screen. Uses a separate bundle ID so it coexists with Obtura Release.",
+      "iconURL": "https://fjalarr.github.io/Obtura/icon-debug.png",
+      "tintColor": "#FF6B2B",
+      "category": "developer",
+      "version": "1.0.0",
+      "versionDate": "2026-12-02T04:38:49.506Z",
+      "downloadURL": "https://github.com/Fjalarr/Obtura/releases/download/debug-latest/Obtura-Debug.ipa",
+      "size": 32200336,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Obtura uses the camera to display the live viewfinder and capture photos.",
+          "NSPhotoLibraryUsageDescription": "Obtura saves your photos (HEIC/JPEG and RAW DNG) to the \"Obtura\" album and displays high-resolution previews in its in-app gallery.",
+          "NSPhotoLibraryAddUsageDescription": "Obtura saves the photos you capture to your Camera Roll."
+        }
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-02T04:38:49.506Z",
+          "localizedDescription": "Obtura Debug v1.0.0 (build 1, commit 63afacf) — dev client & GPU diagnostics.",
+          "downloadURL": "https://github.com/Fjalarr/Obtura/releases/download/debug-latest/Obtura-Debug.ipa",
+          "size": 32200336,
+          "minOSVersion": "16.4"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

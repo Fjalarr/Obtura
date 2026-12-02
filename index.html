@@ -1,1 +1,72 @@
-﻿<!doctype html><meta charset='utf-8'><title>Obtura SideStore Sources</title><p>Initializing Obtura SideStore sources...</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Obtura — SideStore Sources</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; padding: 32px 20px; background: #0e0e11; color: #f2f2f5;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      display: flex; justify-content: center;
+    }
+    main { max-width: 640px; width: 100%; }
+    header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+    header img { width: 64px; height: 64px; border-radius: 14px; }
+    h1 { margin: 0; font-size: 26px; letter-spacing: 0.4px; }
+    p.lead { margin: 4px 0 0; color: #a7abb5; font-size: 14px; }
+    .card {
+      background: #17171c; border: 1px solid #2b2c34; border-radius: 14px;
+      padding: 18px 20px; margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 6px; font-size: 18px; }
+    .card p { margin: 0 0 12px; color: #b5b8c2; font-size: 14px; line-height: 1.5; }
+    code {
+      display: block; background: #0d0d10; border: 1px solid #282932;
+      border-radius: 8px; padding: 10px 12px; font-size: 12px;
+      word-break: break-all; color: #ffaf52; margin-bottom: 12px;
+    }
+    a.btn {
+      display: inline-block; text-decoration: none; font-weight: 700; font-size: 14px;
+      padding: 10px 16px; border-radius: 10px; background: #ff9a2e; color: #121215;
+      margin-right: 10px;
+    }
+    a.btn.debug { background: #ff6b2b; }
+    a.link { color: #ffaf52; font-size: 13px; }
+    footer { margin-top: 24px; color: #7c808c; font-size: 12px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="https://fjalarr.github.io/Obtura/icon.png" alt="Obtura icon" />
+      <div>
+        <h1>Obtura</h1>
+        <p class="lead">Open-source, non-commercial 35mm analog camera for iPhone (GPL-3.0)</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Obtura — Release Source (Recommended)</h2>
+      <p>Standalone Release builds with embedded JS bundle (no Metro server required).</p>
+      <code>https://fjalarr.github.io/Obtura/release.json</code>
+      <a class="btn" href="sidestore://source?url=https%3A%2F%2Ffjalarr.github.io%2FObtura%2Frelease.json">Add Release to SideStore</a>
+      <a class="link" href="https://fjalarr.github.io/Obtura/release.json">View release.json</a>
+    </section>
+
+    <section class="card">
+      <h2>Obtura Debug — Development Source</h2>
+      <p>Development builds with <code>expo-dev-client</code> (requires Metro) and GPU diagnostics. Uses a separate bundle ID (<code>com.miguelbarreto.obtura.debug</code>) to coexist with Release.</p>
+      <code>https://fjalarr.github.io/Obtura/debug.json</code>
+      <a class="btn debug" href="sidestore://source?url=https%3A%2F%2Ffjalarr.github.io%2FObtura%2Fdebug.json">Add Debug to SideStore</a>
+      <a class="link" href="https://fjalarr.github.io/Obtura/debug.json">View debug.json</a>
+    </section>
+
+    <footer>
+      Source code &amp; documentation: <a class="link" href="https://github.com/Fjalarr/Obtura">https://github.com/Fjalarr/Obtura</a><br />
+      Free Apple ID limits apply: refresh apps every 7 days in SideStore (up to 3 active sideloaded apps including SideStore).
+    </footer>
+  </main>
+</body>
+</html>
