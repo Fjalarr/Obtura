@@ -63,3 +63,11 @@ coverage/
 
 # Personal reference documents kept outside the repository (see DECISIONS.md)
 /*.pdf
+
+# Local capture spools, test photos, and loose working assets
+obtura-pending/
+*.heic
+*.HEIC
+*.dng
+*.DNG
+Obtura Icon.png
