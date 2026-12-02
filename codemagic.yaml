@@ -1,0 +1,72 @@
+# Manual iOS build on Codemagic: produces an UNSIGNED Debug .ipa
+# (with expo-dev-client) to be signed and sideloaded with Sideloadly
+# using a free Apple ID.
+#
+# Intentionally omits `triggering:` so builds only run when started manually
+# from the Codemagic dashboard (preserving the 500 free min/month quota).
+workflows:
+  ios-unsigned-debug:
+    name: iOS build (unsigned Debug .ipa)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      cocoapods: default
+      node: 24
+      vars:
+        # Avoid the "Start Packager" build phase trying to launch Metro on CI.
+        RCT_NO_LAUNCH_PACKAGER: "1"
+        EXPO_NO_TELEMETRY: "1"
+        CI: "1"
+    cache:
+      cache_paths:
+        - ~/.npm
+        - ~/Library/Caches/CocoaPods
+    scripts:
+      - name: Show toolchain versions
+        script: |
+          node -v
+          npm -v
+          xcodebuild -version
+          pod --version
+          sw_vers
+      - name: Install JS dependencies
+        script: |
+          npm ci
+      - name: Expo prebuild (iOS only)
+        script: |
+          npx expo prebuild --platform ios --no-install
+      - name: Pod install
+        script: |
+          cd ios
+          pod install
+      - name: Build .app (Debug, iphoneos, no code signing)
+        script: |
+          set -eo pipefail
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Workspace: $WORKSPACE | Scheme: $SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package .ipa (Payload/ + zip)
+        script: |
+          set -e
+          APP_PATH=$(find build/DerivedData/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then echo "No .app found"; exit 1; fi
+          echo "App: $APP_PATH"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry Obtura-debug-unsigned.ipa Payload
+          ls -lh Obtura-debug-unsigned.ipa
+    artifacts:
+      - Obtura-debug-unsigned.ipa

@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Obtura",
+    "slug": "obtura",
+    "version": "1.0.0",
+    "scheme": "obtura",
+    "platforms": ["ios"],
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#000000",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#000000"
+    },
+    "ios": {
+      "bundleIdentifier": "com.miguelbarreto.obtura",
+      "supportsTablet": false,
+      "requireFullScreen": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Obtura uses the camera to display the live viewfinder and capture photos.",
+        "NSPhotoLibraryUsageDescription": "Obtura saves your photos (HEIC/JPEG and RAW DNG) to the \"Obtura\" album and displays high-resolution previews in its in-app gallery.",
+        "NSPhotoLibraryAddUsageDescription": "Obtura saves the photos you capture to your Camera Roll.",
+        "UIStatusBarHidden": true
+      }
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-sensors",
+        {
+          "motionPermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

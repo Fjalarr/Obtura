@@ -1,0 +1,7 @@
+{
+  "name": "camera-native",
+  "version": "0.1.0",
+  "description": "Local Swift Expo module for Obtura camera (AVFoundation + Photos)",
+  "main": "index.ts",
+  "private": true
+}

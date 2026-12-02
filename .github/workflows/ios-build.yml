@@ -1,0 +1,289 @@
+# Manual iOS build: produces UNSIGNED Release (standalone) and/or Debug (expo-dev-client)
+# .ipa packages, publishes them to GitHub Releases, and updates SideStore source JSONs
+# (`sidestore/release.json` and `sidestore/debug.json`) for automatic SideStore updates.
+#
+# IMPORTANT: manual trigger ONLY (workflow_dispatch). macOS runners consume
+# free-tier GitHub Actions minutes at a 10x multiplier — never run on push.
+name: iOS build (Release & Debug .ipa + SideStore)
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Build variant to produce'
+        type: choice
+        default: 'both'
+        options:
+          - both
+          - release
+          - debug
+      release_notes:
+        description: 'Optional release notes for GitHub Release & SideStore'
+        type: string
+        required: false
+        default: ''
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build unsigned iOS .ipa (${{ inputs.variant || 'both' }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Avoid the "Start Packager" build phase trying to launch Metro on CI.
+      RCT_NO_LAUNCH_PACKAGER: '1'
+      EXPO_NO_TELEMETRY: '1'
+      CI: '1'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          pod --version
+          sw_vers
+
+      - name: Setup Node (with npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Read app metadata
+        id: meta
+        run: |
+          APP_VERSION=$(node -p "require('./app.json').expo.version")
+          VARIANT="${{ inputs.variant || 'both' }}"
+          BUILD_NUMBER="${{ github.run_number }}"
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "variant=$VARIANT" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "Version: $APP_VERSION | Build: $BUILD_NUMBER | Variant: $VARIANT"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Expo prebuild (iOS only)
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ios/Pods
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json', 'modules/**/*.podspec') }}
+          restore-keys: |
+            pods-${{ runner.os }}-
+
+      - name: Pod install
+        working-directory: ios
+        run: pod install
+
+      - name: Build Release .app & package standalone .ipa
+        id: build_release
+        if: steps.meta.outputs.variant == 'release' || steps.meta.outputs.variant == 'both'
+        run: |
+          set -euo pipefail
+          export NODE_BINARY=$(which node)
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD_NUMBER="${{ steps.meta.outputs.build_number }}"
+          echo "Building Release: $WORKSPACE | Scheme: $SCHEME | v$VERSION ($BUILD_NUMBER)"
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then echo "No Release .app found"; exit 1; fi
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "ERROR: main.jsbundle missing in Release .app — bundle would not be standalone!"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          STAGE_APP=$(find Payload -maxdepth 1 -name "*.app" | head -n 1)
+          plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$STAGE_APP/Info.plist"
+          MIN_OS=$(plutil -extract MinimumOSVersion raw "$STAGE_APP/Info.plist" 2>/dev/null || echo "15.1")
+          LUT_COUNT=$(find "$STAGE_APP" -name "*.cube" | wc -l | tr -d ' ')
+          echo "Release LUTs: $LUT_COUNT | minOS: $MIN_OS | main.jsbundle: $(ls -lh "$STAGE_APP/main.jsbundle")"
+
+          IPA_NAME="Obtura-v${VERSION}-release-unsigned.ipa"
+          zip -qry "$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "$IPA_NAME"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "min_os=$MIN_OS" >> "$GITHUB_OUTPUT"
+
+      - name: Build Debug .app & package dev-client .ipa
+        id: build_debug
+        if: steps.meta.outputs.variant == 'debug' || steps.meta.outputs.variant == 'both'
+        run: |
+          set -euo pipefail
+          export NODE_BINARY=$(which node)
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD_NUMBER="${{ steps.meta.outputs.build_number }}"
+          echo "Building Debug: $WORKSPACE | Scheme: $SCHEME | v$VERSION ($BUILD_NUMBER)"
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH=$(find build/DerivedData/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then echo "No Debug .app found"; exit 1; fi
+
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          STAGE_APP=$(find Payload -maxdepth 1 -name "*.app" | head -n 1)
+
+          # Separate bundle ID, display name, and URL scheme so Obtura Debug can coexist
+          # side-by-side with Obtura Release in SideStore.
+          python3 - "$STAGE_APP/Info.plist" "$BUILD_NUMBER" <<'PY'
+          import plistlib, sys
+          plist_path, build_num = sys.argv[1], sys.argv[2]
+          with open(plist_path, 'rb') as f:
+              data = plistlib.load(f)
+          data['CFBundleIdentifier'] = 'com.miguelbarreto.obtura.debug'
+          data['CFBundleDisplayName'] = 'Obtura Debug'
+          data['CFBundleName'] = 'Obtura Debug'
+          data['CFBundleVersion'] = build_num
+          for url_type in data.get('CFBundleURLTypes', []):
+              schemes = url_type.get('CFBundleURLSchemes', [])
+              url_type['CFBundleURLSchemes'] = [
+                  'obtura-debug' if s == 'obtura' else s for s in schemes
+              ]
+          with open(plist_path, 'wb') as f:
+              plistlib.dump(data, f)
+          PY
+
+          MIN_OS=$(plutil -extract MinimumOSVersion raw "$STAGE_APP/Info.plist" 2>/dev/null || echo "15.1")
+          IPA_NAME="Obtura-v${VERSION}-debug-unsigned.ipa"
+          zip -qry "$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "$IPA_NAME"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "min_os=$MIN_OS" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release .ipa artifact
+        if: steps.meta.outputs.variant == 'release' || steps.meta.outputs.variant == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Obtura-release-unsigned-ipa
+          path: ${{ steps.build_release.outputs.ipa_name }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Debug .ipa artifact
+        if: steps.meta.outputs.variant == 'debug' || steps.meta.outputs.variant == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Obtura-debug-unsigned-ipa
+          path: ${{ steps.build_debug.outputs.ipa_name }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish GitHub Releases & update SideStore sources
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD_NUMBER="${{ steps.meta.outputs.build_number }}"
+          VARIANT="${{ steps.meta.outputs.variant }}"
+          REPO="${{ github.repository }}"
+
+          if [ "$VARIANT" = "release" ] || [ "$VARIANT" = "both" ]; then
+            REL_IPA="${{ steps.build_release.outputs.ipa_name }}"
+            REL_MIN_OS="${{ steps.build_release.outputs.min_os }}"
+            REL_TAG="v${VERSION}"
+            REL_NOTES="${RELEASE_NOTES:-Obtura v${VERSION} standalone Release build (build ${BUILD_NUMBER}).}"
+
+            if gh release view "$REL_TAG" >/dev/null 2>&1; then
+              gh release upload "$REL_TAG" "$REL_IPA" --clobber
+            else
+              gh release create "$REL_TAG" "$REL_IPA" \
+                --title "Obtura ${REL_TAG}" \
+                --notes "$REL_NOTES"
+            fi
+
+            REL_URL="https://github.com/${REPO}/releases/download/${REL_TAG}/${REL_IPA}"
+            node scripts/update-sidestore-source.mjs \
+              --channel release \
+              --version "$VERSION" \
+              --build-version "$BUILD_NUMBER" \
+              --ipa-path "$REL_IPA" \
+              --download-url "$REL_URL" \
+              --min-os "$REL_MIN_OS" \
+              --notes "$REL_NOTES"
+          fi
+
+          if [ "$VARIANT" = "debug" ] || [ "$VARIANT" = "both" ]; then
+            DBG_IPA="${{ steps.build_debug.outputs.ipa_name }}"
+            DBG_MIN_OS="${{ steps.build_debug.outputs.min_os }}"
+            DBG_TAG="debug-v${VERSION}"
+            DBG_NOTES="${RELEASE_NOTES:-Obtura Debug v${VERSION} (build ${BUILD_NUMBER}) with expo-dev-client & GPU diagnostics.}"
+
+            if gh release view "$DBG_TAG" >/dev/null 2>&1; then
+              gh release upload "$DBG_TAG" "$DBG_IPA" --clobber
+            else
+              gh release create "$DBG_TAG" "$DBG_IPA" \
+                --prerelease \
+                --title "Obtura Debug v${VERSION}" \
+                --notes "$DBG_NOTES"
+            fi
+
+            DBG_URL="https://github.com/${REPO}/releases/download/${DBG_TAG}/${DBG_IPA}"
+            node scripts/update-sidestore-source.mjs \
+              --channel debug \
+              --version "$VERSION" \
+              --build-version "$BUILD_NUMBER" \
+              --ipa-path "$DBG_IPA" \
+              --download-url "$DBG_URL" \
+              --min-os "$DBG_MIN_OS" \
+              --notes "$DBG_NOTES"
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sidestore/release.json sidestore/debug.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(sidestore): update sources for v${VERSION} (build ${BUILD_NUMBER})"
+            git pull --rebase origin main
+            git push origin main
+          fi

@@ -1,0 +1,65 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Generated native folders (Continuous Native Generation: `npx expo prebuild`)
+/ios
+/android
+modules/*/ios/build/
+
+# Build outputs
+build/
+*.ipa
+*.app
+*.xcarchive
+*.dSYM.zip
+Payload/
+DerivedData/
+
+# Native / signing — NEVER commit credentials
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.pem
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+
+# env files
+.env
+.env*
+
+# typescript
+*.tsbuildinfo
+
+# tests
+coverage/
+
+# IDE
+.vscode/
+.idea/
+
+# Personal reference documents kept outside the repository (see DECISIONS.md)
+/*.pdf
