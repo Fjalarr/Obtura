@@ -1,0 +1,277 @@
+# Release iOS build (standalone unsigned .ipa with embedded JS bundle) + SideStore release.json feed.
+# Triggers on `v*` tags pushed to `main` and via manual workflow_dispatch.
+# Manual triggers and `-rc`/`-beta`/`-alpha` tags are marked as GitHub Pre-releases.
+name: Build Release (.ipa + SideStore)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Release tag override (defaults to v<app.json version>, e.g. v1.0.0)'
+        type: string
+        required: false
+        default: ''
+      release_notes:
+        description: 'Optional release notes for GitHub Release & SideStore'
+        type: string
+        required: false
+        default: ''
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build unsigned Release .ipa
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      RCT_NO_LAUNCH_PACKAGER: '1'
+      EXPO_NO_TELEMETRY: '1'
+      CI: '1'
+      APP_VARIANT: 'release'
+      APP_BUILD_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify v* tag is on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "ERROR: Release tags (v*) must point to a commit on main."
+            exit 1
+          fi
+
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Setup Node (with npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Read app metadata
+        id: meta
+        run: |
+          APP_VERSION=$(node -p "require('./app.json').expo.version")
+          BASE_BUNDLE_ID=$(node -p "require('./app.json').expo.ios.bundleIdentifier")
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            IS_MANUAL="false"
+          else
+            TAG="${{ inputs.version_tag }}"
+            if [ -z "$TAG" ]; then TAG="v${APP_VERSION}"; fi
+            IS_MANUAL="true"
+          fi
+
+          # Manual dispatches and pre-release tags (-rc, -beta, -alpha) publish as pre-releases
+          IS_PRERELEASE="false"
+          if [ "$IS_MANUAL" = "true" ] || [[ "$TAG" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "base_bundle_id=$BASE_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "bundle_id=$BASE_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "build_number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY%%/*}" >> "$GITHUB_OUTPUT"
+          echo "repo=${GITHUB_REPOSITORY#*/}" >> "$GITHUB_OUTPUT"
+          echo "Release Tag: $TAG | Version: $APP_VERSION | Build: ${{ github.run_number }} | Prerelease: $IS_PRERELEASE"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Expo prebuild (iOS Release variant)
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ios/Pods
+          key: pods-release-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json', 'app.config.ts', 'modules/**/*.podspec') }}
+          restore-keys: |
+            pods-release-${{ runner.os }}-
+
+      - name: Pod install
+        working-directory: ios
+        run: pod install
+
+      - name: Build Release .app & package standalone Obtura-Release.ipa
+        id: package
+        run: |
+          set -euo pipefail
+          export NODE_BINARY=$(which node)
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          BUILD_NUMBER="${{ steps.meta.outputs.build_number }}"
+          BUNDLE_ID="${{ steps.meta.outputs.bundle_id }}"
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then echo "No Release .app found"; exit 1; fi
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "ERROR: main.jsbundle missing in Release .app — bundle would not be standalone!"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          STAGE_APP=$(find Payload -maxdepth 1 -name "*.app" | head -n 1)
+          plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$STAGE_APP/Info.plist"
+          plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$STAGE_APP/Info.plist"
+
+          MIN_OS=$(plutil -extract MinimumOSVersion raw "$STAGE_APP/Info.plist" 2>/dev/null || echo "16.4")
+          LUT_COUNT=$(find "$STAGE_APP" -name "*.cube" | wc -l | tr -d ' ')
+          echo "Release LUTs: $LUT_COUNT | Bundle ID: $BUNDLE_ID | Build: $BUILD_NUMBER | minOS: $MIN_OS"
+          if [ "$LUT_COUNT" -ne 21 ]; then echo "Expected 21 bundled .cube LUTs, found $LUT_COUNT"; exit 1; fi
+
+          IPA_NAME="Obtura-Release.ipa"
+          zip -qry "$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "$IPA_NAME"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "min_os=$MIN_OS" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Obtura-Release-ipa
+          path: ${{ steps.package.outputs.ipa_name }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          IPA="${{ steps.package.outputs.ipa_name }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD_NUMBER="${{ steps.meta.outputs.build_number }}"
+          IS_PRERELEASE="${{ steps.meta.outputs.is_prerelease }}"
+          NOTES="${INPUT_NOTES:-Obtura ${TAG} (build ${BUILD_NUMBER}) — standalone Release build.}"
+
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              gh release edit "$TAG" --prerelease --notes "$NOTES"
+            else
+              gh release edit "$TAG" --prerelease=false --notes "$NOTES"
+            fi
+          else
+            gh release create "$TAG" "$IPA" \
+              --target "$GITHUB_SHA" \
+              $PRERELEASE_FLAG \
+              --title "Obtura ${TAG}" \
+              --notes "$NOTES"
+          fi
+
+          DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${IPA}"
+          echo "download_url=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
+          echo "notes=$NOTES" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release.json & assets to gh-pages
+        id: pages
+        run: |
+          set -euo pipefail
+          OWNER="${{ steps.meta.outputs.owner }}"
+          REPO="${{ steps.meta.outputs.repo }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD_NUMBER="${{ steps.meta.outputs.build_number }}"
+          BASE_BUNDLE_ID="${{ steps.meta.outputs.base_bundle_id }}"
+          BUNDLE_ID="${{ steps.meta.outputs.bundle_id }}"
+          IPA="${{ steps.package.outputs.ipa_name }}"
+          MIN_OS="${{ steps.package.outputs.min_os }}"
+          DOWNLOAD_URL="${{ steps.release.outputs.download_url }}"
+          NOTES="${{ steps.release.outputs.notes }}"
+
+          PAGES_DIR="$RUNNER_TEMP/gh-pages"
+          rm -rf "$PAGES_DIR"
+          git fetch origin gh-pages
+          git worktree add "$PAGES_DIR" origin/gh-pages
+          cd "$PAGES_DIR"
+          git checkout -B gh-pages
+
+          PREV_BUILD=0
+          if [ -f release.json ]; then
+            PREV_BUILD=$(node -e "const j=JSON.parse(require('fs').readFileSync('release.json','utf8')); console.log(Number(j?.apps?.[0]?.versions?.[0]?.buildVersion||0))")
+          fi
+          echo "prev_build=$PREV_BUILD" >> "$GITHUB_OUTPUT"
+
+          cp "$GITHUB_WORKSPACE/assets/icon.png" "$PAGES_DIR/icon.png"
+          cp "$GITHUB_WORKSPACE/assets/icon-debug.png" "$PAGES_DIR/icon-debug.png"
+
+          node "$GITHUB_WORKSPACE/scripts/generate-source.mjs" \
+            --channel release \
+            --owner "$OWNER" \
+            --repo "$REPO" \
+            --base-bundle-id "$BASE_BUNDLE_ID" \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$VERSION" \
+            --build-version "$BUILD_NUMBER" \
+            --ipa-path "$GITHUB_WORKSPACE/$IPA" \
+            --download-url "$DOWNLOAD_URL" \
+            --min-os "$MIN_OS" \
+            --notes "$NOTES" \
+            --out-dir "$PAGES_DIR"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release.json index.html icon.png icon-debug.png
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(sidestore): publish Release v${VERSION} (build ${BUILD_NUMBER})"
+            git pull --rebase origin gh-pages
+            git push origin gh-pages
+          fi
+
+          OWNER_LOWER=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          SOURCE_URL="https://${OWNER_LOWER}.github.io/${REPO}/release.json"
+          echo "source_url=$SOURCE_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Validate live SideStore release.json & IPA download
+        run: |
+          node scripts/validate-source.mjs \
+            --source-url "${{ steps.pages.outputs.source_url }}" \
+            --expected-version "${{ steps.meta.outputs.version }}" \
+            --expected-build "${{ steps.meta.outputs.build_number }}" \
+            --prev-build "${{ steps.pages.outputs.prev_build }}" \
+            --wait-seconds 180

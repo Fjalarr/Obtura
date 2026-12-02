@@ -4,7 +4,7 @@
 
 Obtura is an open-source iOS camera app inspired by the legendary **Canon AE-1**: brushed-metal top plate, matte vulcanite leatherette grip, glowing optical-viewfinder LED numbers, and a tactile shutter button. It is built for anyone who loves the look and feel of real film photography without subscriptions, gimmicky fake borders, or over-processed smartphone HDR.
 
-> **Current release: `v1.0.0`** · Open-source · iOS (iPhone) · Zero subscriptions · SideStore Release & Debug Sources
+> **Current release: `v1.0.0`** · Open-source (**GPL-3.0**) · Strictly non-commercial / non-profit · iOS (iPhone) · SideStore Release & Debug Sources
 
 ---
 
@@ -25,6 +25,8 @@ Obtura is an open-source iOS camera app inspired by the legendary **Canon AE-1**
 - [Project Architecture](#project-architecture)
 - [Prerequisites & Windows Setup](#prerequisites--windows-setup)
 - [Building iOS via GitHub Actions](#building-ios-via-github-actions)
+- [Install with SideStore](#install-with-sidestore)
+- [Branches & Releases](#branches--releases)
 - [Installing on iPhone with Sideloadly](#installing-on-iphone-with-sideloadly)
 - [Running Metro & Connecting the Dev Client](#running-metro--connecting-the-dev-client)
 - [Testing & On-Device GPU Self-Test](#testing--on-device-gpu-self-test)
@@ -32,6 +34,7 @@ Obtura is an open-source iOS camera app inspired by the legendary **Canon AE-1**
 - [Alternative Build Options](#alternative-build-options)
 - [Roadmap](#roadmap)
 - [Commit Conventions](#commit-conventions)
+- [License & Non-Commercial Notice](#license--non-commercial-notice)
 
 ---
 
@@ -255,17 +258,39 @@ npm run check      # tsc --noEmit + expo lint + jest
 
 ## Building iOS via GitHub Actions
 
-The workflow [`.github/workflows/ios-build.yml`](.github/workflows/ios-build.yml) is **manual-only (`workflow_dispatch`)** because macOS runners consume GitHub Actions free-tier minutes at a **10x multiplier**.
+iOS builds run on GitHub Actions (`macos-26`) producing unsigned `.ipa` binaries (signed on-device by SideStore or Sideloadly — no Apple certificates or secrets in CI):
 
-```powershell
-gh workflow run ios-build.yml
-gh run list --workflow ios-build.yml --limit 5
-gh run watch <RUN_ID>
-gh run download <RUN_ID> -n Obtura-debug-unsigned-ipa -D build
-gh run view <RUN_ID> --log-failed
-```
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs `npm run check` (`tsc`, `expo lint`, `jest`) on every push to `dev` and every PR to `main`.
+- **[`.github/workflows/build-debug.yml`](.github/workflows/build-debug.yml):** Runs on pushes to `dev` (and manually), builds `Obtura-Debug.ipa` (`com.miguelbarreto.obtura.debug`), replaces the rolling `debug-latest` pre-release, updates `debug.json` on `gh-pages`, and validates the live feed + download URL.
+- **[`.github/workflows/build-release.yml`](.github/workflows/build-release.yml):** Runs on `v*` tags on `main` (and manually as a pre-release), builds standalone `Obtura-Release.ipa` (`com.miguelbarreto.obtura`) with embedded JS bundle, publishes the GitHub Release, updates `release.json` on `gh-pages`, and validates the live feed + download URL.
 
-> Only Swift, `.cube` bundle, or native config changes (`app.json`, plugins, native pods) require a new `.ipa` build. TypeScript and asset updates hot-reload live over Metro.
+## Install with SideStore
+
+Obtura publishes two separate SideStore sources hosted on GitHub Pages so **Obtura (Release)** and **Obtura Debug** can coexist side-by-side:
+
+| Channel | App / Bundle ID | Source URL | One-Tap SideStore Link |
+| --- | --- | --- | --- |
+| **Release** *(standalone — no Metro)* | `Obtura` (`com.miguelbarreto.obtura`) | `https://fjalarr.github.io/Obtura/release.json` | `sidestore://source?url=https%3A%2F%2Ffjalarr.github.io%2FObtura%2Frelease.json` |
+| **Debug** *(dev client + `/diagnostics`)* | `Obtura Debug` (`com.miguelbarreto.obtura.debug`) | `https://fjalarr.github.io/Obtura/debug.json` | `sidestore://source?url=https%3A%2F%2Ffjalarr.github.io%2FObtura%2Fdebug.json` |
+
+**How to add & install:**
+1. Open **SideStore** on iPhone (with its VPN active) and open **Browse → Sources → `+`**.
+2. Paste the **Release** source URL above (and optionally the **Debug** URL), or tap the one-tap button at `https://fjalarr.github.io/Obtura/`.
+3. Open the added source, select **Obtura** (or **Obtura Debug**), and tap **GET / Install**.
+
+**How updates work:**
+- Every new build increments `buildVersion` (`CFBundleVersion`). SideStore checks the source feed and shows an **Update** notification/button — **updates are not installed silently**; tap **Update** inside SideStore to install in place while keeping your photos and settings.
+
+**Release vs. Debug & Free Apple ID limits:**
+- **Release (`Obtura`):** Fully standalone with embedded JS bundle — works offline/on the street with zero PC or Metro server.
+- **Debug (`Obtura Debug`):** Includes `expo-dev-client` (requires Metro on PC to load JS) and the Debug `/diagnostics` GPU self-test screen.
+- **Free Apple ID limits:** Sideloaded apps must be refreshed every **7 days** in SideStore and count toward Apple's **3 active sideloaded app limit** (SideStore itself counts as 1, leaving 2 slots — enough for Release + Debug side-by-side).
+
+## Branches & Releases
+
+- **`dev`:** Everyday development branch (unprotected). Every push runs `ci` and rebuilds the rolling `debug-latest` pre-release + `debug.json`.
+- **`main`:** Protected default branch (requires PR from `dev` with green `ci` check; direct pushes, force pushes, and deletion are blocked).
+- **Releases:** Pushing a `v*` tag (e.g. `v1.0.0`) on `main` builds and publishes a standalone Release + `release.json`. Manual `workflow_dispatch` runs and `-rc` tags publish as GitHub Pre-releases until confirmed on-device.
 
 ## Installing on iPhone with Sideloadly
 
@@ -349,3 +374,9 @@ Tracked via GitHub **Milestones & Issues**:
 ## Commit Conventions
 
 [Conventional Commits](https://www.conventionalcommits.org/), imperative English: `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`.
+
+## License & Non-Commercial Notice
+
+Obtura's source code is licensed under the **GNU General Public License v3.0 ([LICENSE](LICENSE))**.
+
+Obtura is a **strictly non-commercial, non-profit personal & community open-source project** — it is free, has no monetization, no subscriptions, and is not sold on the App Store. Film stock names are original Obtura creations inspired by classic analog emulsions; sample photographs in `assets/films/samples/` credit their respective photographers and cameras.

@@ -62,6 +62,7 @@
 ### `v1.0.0` — Standalone Release, Pre-LUT B&W Highlight Offset & Auto-Updating SideStore Sources
 - Added optional per-film `exposureOffsetEv` (default `0`, forwarded as `preLutExposure` to `CIRAWFilter.exposure` / HEIC fallback pre-LUT) calibrated for the 3 high-contrast B&W stocks (`ortho-25: -1.0 EV`, `obsidian-100: -0.6 EV`, `noir-5222: -0.6 EV`) without modifying any `.cube` LUT; removed obsolete Recommended Shutter chip/box from `FilmInfoModal.tsx`.
 - Upgraded `.github/workflows/ios-build.yml` (`variant: both|release|debug`) to produce standalone `Release` (`com.miguelbarreto.obtura`, embedded `main.jsbundle`) and side-by-side `Debug` (`com.miguelbarreto.obtura.debug`) `.ipa` packages, publish them to GitHub Releases, and auto-update `sidestore/release.json` and `sidestore/debug.json` via `scripts/update-sidestore-source.mjs`.
+- **Public repo + SideStore infra (`dev` → protected `main`):** Purged legacy git history, adopted GNU GPL-3.0 (non-commercial), made `Fjalarr/Obtura` public with GitHub Pages (`gh-pages`), protected `main`, split CI into `ci.yml` + `build-debug.yml` (`debug-latest`) + `build-release.yml` (`v*`), added `app.config.ts` (`APP_VARIANT`) + `assets/icon-debug.png`, and hosted validated SideStore feeds at `https://fjalarr.github.io/Obtura/{release,debug}.json`.
 
 ---
 
